@@ -1,1 +1,2 @@
 TiltROTOR[[:space:]]Test/Test[[:space:]]1/00000001.BIN filter=lfs diff=lfs merge=lfs -text
+TiltROTOR[[:space:]]Test/test-2[[:space:]](GUIDED[[:space:]]worked)/00000001.BIN filter=lfs diff=lfs merge=lfs -text
