@@ -1,4 +1,6 @@
+import csv
 import math
+from pathlib import Path
 import time
 
 from MAVProxy.modules.lib import mp_module
@@ -10,6 +12,7 @@ class HoverHeading(mp_module.MPModule):
         self.target = None
         self.sample = None
         self.yaw_pwm = None
+        self.target_log = Path.cwd() / "hover_heading_targets.csv"
         self.add_command("hoverheading", self.command, "hoverheading DEGREES | stop")
 
     def mavlink_packet(self, msg):
@@ -19,6 +22,7 @@ class HoverHeading(mp_module.MPModule):
                 time.monotonic(),
                 math.degrees(msg.yaw),
                 math.degrees(msg.yawspeed),
+                msg.time_boot_ms,
             )
 
     def set_yaw(self, pwm):
@@ -49,12 +53,25 @@ class HoverHeading(mp_module.MPModule):
         if self.master.flightmode != "QLOITER" or not self.master.motors_armed():
             print("Use only after settling in armed SITL QLOITER.")
             return
-        if self.sample is None or time.monotonic() - self.sample[0] > 0.5:
+        sample = self.sample
+        if sample is None or time.monotonic() - sample[0] > 0.5:
             print("Waiting for fresh ATTITUDE telemetry.")
             return
         self.target = target
         self.yaw_pwm = None
-        print(f"Hover heading target: {target:.1f} deg")
+        boot_ms = sample[3]
+        self.record_target(boot_ms, target)
+        print(f"Hover heading target: {target:.1f} deg (boot {boot_ms} ms)")
+
+    def record_target(self, boot_ms, target):
+        try:
+            with self.target_log.open("a", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                if stream.tell() == 0:
+                    writer.writerow(("time_boot_ms", "heading_target_deg"))
+                writer.writerow((boot_ms, target))
+        except OSError as exc:
+            print(f"Could not log hover heading target to {self.target_log}: {exc}")
 
     def idle_task(self):
         if self.target is None:
@@ -63,7 +80,7 @@ class HoverHeading(mp_module.MPModule):
                 or time.monotonic() - self.sample[0] > 0.5):
             self.stop()
             return
-        _, yaw, rate = self.sample
+        _, yaw, rate, _ = self.sample
         error = (self.target - yaw + 180) % 360 - 180
         demand = 3 * error - rate
         deadzone = int(self.get_mav_param("RC4_DZ", 30))
